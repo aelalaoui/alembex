@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 
 export default function AlembexSimulator() {
@@ -43,11 +43,6 @@ export default function AlembexSimulator() {
     for (let i = 0; i < trades.length; i++) {
       const isGain = trades[i] === 'Gain';
       let mise = 0;
-
-      // Vérifier si deux gains consécutifs arrivent (avant de calculer la mise)
-      const willBeTwoConsecutiveGains = historique.length > 0 && 
-          historique[historique.length - 1].result === 'Gain' && 
-          isGain;
 
       // Logique de mise ALEMBEX
       if (cumulSeq === 0 || lastWasTwoConsecutiveGains) {
