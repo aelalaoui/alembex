@@ -1,10 +1,13 @@
 // Serveur MCP (transport Streamable HTTP, sans état) exposant le moteur de simulation ALEMBEX
 // Endpoint : POST /mcp — messages JSON-RPC 2.0, réponses en application/json
+// Accès réservé aux appels portant "Authorization: Bearer <clé>", clé listée dans MCP_API_KEYS
 
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { PARAMS_DEFAUT, genererTrades, creerRandomSeede, simulerAlembex } from '../../src/simulation.js';
 
 const VERSIONS_PROTOCOLE = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_TRADES = 10000;
+const MAX_TRADES_HISTORIQUE = 1000;
 const NOM_OUTIL = 'simuler_alembex';
 
 const CORS = {
@@ -40,7 +43,7 @@ const OUTIL = {
         maxItems: MAX_TRADES,
         description: 'Suite de trades imposée. Si fournie, probGain, numTrades et seed sont ignorés',
       },
-      inclureHistorique: { type: 'boolean', default: true, description: "Inclure l'historique trade par trade dans la réponse" },
+      inclureHistorique: { type: 'boolean', default: false, description: `Inclure l'historique trade par trade dans la réponse (possible jusqu'à ${MAX_TRADES_HISTORIQUE} trades)` },
     },
     additionalProperties: false,
   },
@@ -81,7 +84,7 @@ function lireArguments(args = {}) {
     resetSeqApres: lireNombre(args, 'resetSeqApres', { entier: true, min: 0 }),
   };
 
-  const inclureHistorique = args.inclureHistorique ?? true;
+  const inclureHistorique = args.inclureHistorique ?? false;
   if (typeof inclureHistorique !== 'boolean') throw new ErreurParametre("'inclureHistorique' doit être un booléen");
 
   if (args.trades !== undefined) {
@@ -92,7 +95,17 @@ function lireArguments(args = {}) {
     if (trades.some(t => t !== 'Gain' && t !== 'Perte')) {
       throw new ErreurParametre("'trades' ne doit contenir que \"Gain\" ou \"Perte\"");
     }
-    return { params: { ...params, numTrades: trades.length }, trades, seed: null, inclureHistorique };
+    params.numTrades = trades.length;
+  }
+
+  if (inclureHistorique && params.numTrades > MAX_TRADES_HISTORIQUE) {
+    throw new ErreurParametre(
+      `L'historique n'est disponible que jusqu'à ${MAX_TRADES_HISTORIQUE} trades : réduire numTrades ou passer inclureHistorique à false`,
+    );
+  }
+
+  if (args.trades !== undefined) {
+    return { params, trades: args.trades, seed: null, inclureHistorique };
   }
 
   const seed = args.seed ?? Math.floor(Math.random() * 4294967296);
@@ -194,9 +207,32 @@ const reponseJson = (corps, status = 200, headers = {}) =>
     headers: { 'Content-Type': 'application/json', ...CORS, ...headers },
   });
 
+const empreinte = (valeur) => createHash('sha256').update(valeur).digest();
+
+// Comparaison à temps constant sur les empreintes, pour ne rien révéler de la clé ni de sa longueur
+function cleAutorisee(req, clesAutorisees) {
+  const [schema, cle] = (req.headers.get('authorization') ?? '').split(' ');
+  if (schema !== 'Bearer' || !cle) return false;
+  const recue = empreinte(cle);
+  return clesAutorisees.some(autorisee => timingSafeEqual(recue, empreinte(autorisee)));
+}
+
 export default async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS });
+  }
+
+  // Sans clé configurée, l'endpoint reste fermé plutôt que public
+  const clesAutorisees = (process.env.MCP_API_KEYS ?? '').split(',').map(c => c.trim()).filter(Boolean);
+  if (clesAutorisees.length === 0) {
+    return reponseJson({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Serveur MCP non configuré' } }, 503);
+  }
+  if (!cleAutorisee(req, clesAutorisees)) {
+    return reponseJson(
+      { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Clé API manquante ou invalide' } },
+      401,
+      { 'WWW-Authenticate': 'Bearer' },
+    );
   }
   if (req.method !== 'POST') {
     // Pas de flux SSE ni de session : seul POST est supporté
@@ -223,4 +259,12 @@ export default async (req) => {
   return reponseJson(Array.isArray(corps) ? reponses : reponses[0]);
 };
 
-export const config = { path: '/mcp' };
+export const config = {
+  path: '/mcp',
+  // Limite de débit appliquée par Netlify avant l'exécution de la fonction (réponse 429 au-delà)
+  rateLimit: {
+    windowLimit: 60,
+    windowSize: 60,
+    aggregateBy: ['ip', 'domain'],
+  },
+};

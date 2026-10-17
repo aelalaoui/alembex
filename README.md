@@ -97,11 +97,20 @@ Le simulateur est exposé comme serveur [MCP](https://modelcontextprotocol.io) (
 https://<ton-site>.netlify.app/mcp
 ```
 
+### Accès
+
+L'endpoint est protégé par clé API :
+
+1. Dans Netlify (*Site configuration > Environment variables*), créer `MCP_API_KEYS` avec une ou plusieurs clés séparées par des virgules (une par agent, pour pouvoir en révoquer une seule). Sans cette variable, `/mcp` refuse tous les appels (503).
+2. Chaque agent envoie `Authorization: Bearer <clé>` ; sinon il reçoit une 401.
+
 Exemple de configuration client (Claude Code) :
 
 ```bash
-claude mcp add --transport http alembex https://<ton-site>.netlify.app/mcp
+claude mcp add --transport http alembex https://<ton-site>.netlify.app/mcp --header "Authorization: Bearer <clé>"
 ```
+
+Une limite de débit Netlify s'applique en plus : 60 appels par minute et par IP (réponse 429 au-delà).
 
 ### Outil `simuler_alembex`
 
@@ -122,6 +131,7 @@ Entrée JSON (tous les champs sont optionnels, valeurs par défaut identiques à
 
 - `seed` : rejoue exactement le même tirage (pratique pour comparer des paramètres). Généré et renvoyé s'il est absent.
 - `trades` : tableau de `"Gain"` / `"Perte"` pour imposer la suite de trades (remplace `probGain`, `numTrades` et `seed`).
+- `inclureHistorique` : `false` par défaut ; l'historique n'est disponible que jusqu'à 1 000 trades.
 - Maximum 10 000 trades par appel.
 
 Réponse JSON : `parametres` (paramètres effectifs + seed), `statistiques` (capital final, gain total, max drawdown, win rate, nombre de séquences, mise max, capital min…) et `historique` (trade par trade, si demandé).
