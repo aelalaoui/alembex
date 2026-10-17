@@ -52,6 +52,7 @@ L'application s'ouvrira automatiquement à `http://localhost:3000`
 | **Nombre de trades** | Nombre total de trades à simuler | 20 |
 | **Unité de base ($)** | Mise initiale de base | 100$ |
 | **Capital de départ ($)** | Capital initial | 5000$ |
+| **Reset Cumul Seq après N trades** | Abandonne la séquence en cours après N trades sans fermeture (Cumul Seq repart à 0). 0 ou vide = jamais | 0 |
 
 ### Logique ALEMBEX
 

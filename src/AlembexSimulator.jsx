@@ -8,6 +8,7 @@ export default function AlembexSimulator() {
     numTrades: 20,
     uniteBase: 100,
     capitalDepart: 5000,
+    resetSeqApres: 0,
   });
 
   const [results, setResults] = useState(null);
@@ -38,19 +39,23 @@ export default function AlembexSimulator() {
     let seqNum = 1;
     let maxCapital = params.capitalDepart;
     let maxDrawdown = 0;
-    let lastWasTwoConsecutiveGains = false;
+    let sequenceFermee = false;
+    let tradesDansSeq = 0;
+    // 0 ou vide : on ne reset jamais le cumul de séquence
+    const resetSeqApres = params.resetSeqApres > 0 ? Math.floor(params.resetSeqApres) : 0;
 
     for (let i = 0; i < trades.length; i++) {
       const isGain = trades[i] === 'Gain';
       let mise = 0;
 
       // Logique de mise ALEMBEX
-      if (cumulSeq === 0 || lastWasTwoConsecutiveGains) {
+      if (cumulSeq === 0 || sequenceFermee) {
         // Nouvelle séquence ou séquence fermée
         mise = params.uniteBase;
-        if (lastWasTwoConsecutiveGains) {
+        if (sequenceFermee) {
           seqNum++;
-          lastWasTwoConsecutiveGains = false;
+          tradesDansSeq = 0;
+          sequenceFermee = false;
         }
       } else if (historique.length > 0 && historique[historique.length - 1].result === 'Gain') {
         // Après un gain : mise = |cumul du trade précédent| + 1 unité
@@ -67,6 +72,7 @@ export default function AlembexSimulator() {
       const pnl = isGain ? mise * params.ratioGainPerte : -mise;
       cumulSeq += pnl;
       cumulTotal += pnl;
+      tradesDansSeq++;
 
       historique.push({
         num: i + 1,
@@ -82,7 +88,11 @@ export default function AlembexSimulator() {
       if (historique.length > 1 && 
           historique[historique.length - 2].result === 'Gain' && 
           isGain) {
-        lastWasTwoConsecutiveGains = true;
+        sequenceFermee = true;
+        cumulSeq = 0;
+      } else if (resetSeqApres > 0 && tradesDansSeq >= resetSeqApres) {
+        // Reset de la série perdante : on abandonne la séquence après N trades
+        sequenceFermee = true;
         cumulSeq = 0;
       }
 
@@ -185,6 +195,18 @@ export default function AlembexSimulator() {
                 onChange={(e) => handleParamChange('capitalDepart', e.target.value)}
                 className="w-full px-4 py-2 rounded bg-slate-600 text-white border border-slate-500 focus:border-blue-400"
                 min="1"
+              />
+            </div>
+            <div>
+              <label className="block text-white font-semibold mb-2">Reset Cumul Seq après N trades</label>
+              <input
+                type="number"
+                value={Number.isNaN(params.resetSeqApres) ? '' : params.resetSeqApres}
+                onChange={(e) => handleParamChange('resetSeqApres', e.target.value)}
+                className="w-full px-4 py-2 rounded bg-slate-600 text-white border border-slate-500 focus:border-blue-400"
+                min="0"
+                step="1"
+                placeholder="0 = jamais"
               />
             </div>
           </div>
