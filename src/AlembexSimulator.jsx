@@ -41,6 +41,8 @@ export default function AlembexSimulator() {
     let maxDrawdown = 0;
     let sequenceFermee = false;
     let tradesDansSeq = 0;
+    // Index du premier trade de l'historique qu'on peut relire (avance à chaque reset)
+    let debutLookback = 0;
     // 0 ou vide : on ne reset jamais le cumul de séquence
     const resetSeqApres = params.resetSeqApres > 0 ? Math.floor(params.resetSeqApres) : 0;
 
@@ -59,7 +61,8 @@ export default function AlembexSimulator() {
         }
       } else if (historique.length > 0 && historique[historique.length - 1].result === 'Gain') {
         // Après un gain : mise = |cumul du trade précédent| + 1 unité
-        const cumulPrecedent = historique.length > 1 
+        // Après un reset, on ne relit pas le cumul de la séquence abandonnée
+        const cumulPrecedent = historique.length - 2 >= debutLookback
           ? parseFloat(historique[historique.length - 2].cumulSeq)
           : 0;
         mise = Math.abs(cumulPrecedent) + params.uniteBase;
@@ -85,8 +88,8 @@ export default function AlembexSimulator() {
       });
 
       // Vérifier si deux gains consécutifs = fermeture de séquence
-      if (historique.length > 1 && 
-          historique[historique.length - 2].result === 'Gain' && 
+      if (historique.length - 2 >= debutLookback &&
+          historique[historique.length - 2].result === 'Gain' &&
           isGain) {
         sequenceFermee = true;
         cumulSeq = 0;
@@ -94,6 +97,7 @@ export default function AlembexSimulator() {
         // Reset de la série perdante : on abandonne la séquence après N trades
         sequenceFermee = true;
         cumulSeq = 0;
+        debutLookback = historique.length;
       }
 
       // Drawdown
