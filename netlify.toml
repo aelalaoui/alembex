@@ -1,0 +1,4 @@
+[functions]
+  directory = "netlify/functions"
+  # esbuild permet à la fonction MCP d'importer src/simulation.js (syntaxe ESM)
+  node_bundler = "esbuild"

@@ -1,138 +1,45 @@
 import React, { useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { PARAMS_DEFAUT, genererTrades, simulerAlembex } from './simulation';
 
 export default function AlembexSimulator() {
-  const [params, setParams] = useState({
-    probGain: 50,
-    ratioGainPerte: 1,
-    numTrades: 20,
-    uniteBase: 100,
-    capitalDepart: 5000,
-    resetSeqApres: 0,
-  });
+  const [params, setParams] = useState(PARAMS_DEFAUT);
 
   const [results, setResults] = useState(null);
   const [keepPrevious, setKeepPrevious] = useState(false);
   const [previousData, setPreviousData] = useState(null);
 
-  const generateRandomTrades = (numTrades, probGain) => {
-    const trades = [];
-    for (let i = 0; i < numTrades; i++) {
-      trades.push(Math.random() * 100 < probGain ? 'Gain' : 'Perte');
-    }
-    return trades;
-  };
-
   const runSimulation = () => {
     let trades;
-    
+
     if (keepPrevious && previousData) {
       trades = previousData.trades;
     } else {
-      trades = generateRandomTrades(params.numTrades, params.probGain);
+      trades = genererTrades(params.numTrades, params.probGain);
       setPreviousData({ trades });
     }
 
-    const historique = [];
-    let cumulSeq = 0;
-    let cumulTotal = params.capitalDepart;
-    let seqNum = 1;
-    let maxCapital = params.capitalDepart;
-    let maxDrawdown = 0;
-    let sequenceFermee = false;
-    let tradesDansSeq = 0;
-    // Index du premier trade de l'historique qu'on peut relire (avance à chaque reset)
-    let debutLookback = 0;
-    // 0 ou vide : on ne reset jamais le cumul de séquence
-    const resetSeqApres = params.resetSeqApres > 0 ? Math.floor(params.resetSeqApres) : 0;
-
-    for (let i = 0; i < trades.length; i++) {
-      const isGain = trades[i] === 'Gain';
-      let mise = 0;
-
-      // Logique de mise ALEMBEX
-      if (cumulSeq === 0 || sequenceFermee) {
-        // Nouvelle séquence ou séquence fermée
-        mise = params.uniteBase;
-        if (sequenceFermee) {
-          seqNum++;
-          tradesDansSeq = 0;
-          sequenceFermee = false;
-        }
-      } else if (historique.length > 0 && historique[historique.length - 1].result === 'Gain') {
-        // Après un gain : mise = |cumul du trade précédent| + 1 unité
-        // Après un reset, on ne relit pas le cumul de la séquence abandonnée
-        const cumulPrecedent = historique.length - 2 >= debutLookback
-          ? parseFloat(historique[historique.length - 2].cumulSeq)
-          : 0;
-        mise = Math.abs(cumulPrecedent) + params.uniteBase;
-      } else {
-        // Après une perte : revenir à l'unité de base
-        mise = params.uniteBase;
-      }
-
-      // Calcul du P&L
-      const pnl = isGain ? mise * params.ratioGainPerte : -mise;
-      cumulSeq += pnl;
-      cumulTotal += pnl;
-      tradesDansSeq++;
-
-      historique.push({
-        num: i + 1,
-        seq: seqNum,
-        mise: mise.toFixed(2),
-        result: trades[i],
-        pnl: pnl.toFixed(2),
-        cumulSeq: cumulSeq.toFixed(2),
-        cumulTotal: cumulTotal.toFixed(2),
-      });
-
-      // Vérifier si deux gains consécutifs = fermeture de séquence
-      if (historique.length - 2 >= debutLookback &&
-          historique[historique.length - 2].result === 'Gain' &&
-          isGain) {
-        sequenceFermee = true;
-        cumulSeq = 0;
-      } else if (resetSeqApres > 0 && tradesDansSeq >= resetSeqApres) {
-        // Reset de la série perdante : on abandonne la séquence après N trades
-        sequenceFermee = true;
-        cumulSeq = 0;
-        debutLookback = historique.length;
-      }
-
-      // Drawdown
-      if (cumulTotal > maxCapital) {
-        maxCapital = cumulTotal;
-      }
-      const drawdown = maxCapital - cumulTotal;
-      if (drawdown > maxDrawdown) {
-        maxDrawdown = drawdown;
-      }
-    }
+    const simulation = simulerAlembex(params, trades);
 
     // Préparer les données pour le graphique
-    let totalAccum = params.capitalDepart;
-    let maxCap = params.capitalDepart;
-    const chartData = [{ trade: 0, gain: params.capitalDepart, drawdown: 0 }];
-
-    for (let i = 0; i < historique.length; i++) {
-      totalAccum = parseFloat(historique[i].cumulTotal);
-      if (totalAccum > maxCap) maxCap = totalAccum;
-      const currentDrawdown = maxCap - totalAccum;
-      chartData.push({
-        trade: i + 1,
-        gain: totalAccum,
-        drawdown: currentDrawdown,
-      });
-    }
+    const chartData = [
+      { trade: 0, gain: params.capitalDepart, drawdown: 0 },
+      ...simulation.historique.map(t => ({ trade: t.num, gain: t.cumulTotal, drawdown: t.drawdown })),
+    ];
 
     setResults({
-      historique,
+      historique: simulation.historique.map(t => ({
+        ...t,
+        mise: t.mise.toFixed(2),
+        pnl: t.pnl.toFixed(2),
+        cumulSeq: t.cumulSeq.toFixed(2),
+        cumulTotal: t.cumulTotal.toFixed(2),
+      })),
       chartData,
-      maxDrawdown: maxDrawdown.toFixed(2),
-      finalCapital: cumulTotal.toFixed(2),
-      totalGain: (cumulTotal - params.capitalDepart).toFixed(2),
-      winRate: ((trades.filter(t => t === 'Gain').length / trades.length) * 100).toFixed(2),
+      maxDrawdown: simulation.maxDrawdown.toFixed(2),
+      finalCapital: simulation.capitalFinal.toFixed(2),
+      totalGain: simulation.gainTotal.toFixed(2),
+      winRate: simulation.winRate.toFixed(2),
     });
   };
 

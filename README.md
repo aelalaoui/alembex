@@ -89,6 +89,43 @@ La stratégie ALEMBEX fonctionne selon les règles suivantes :
 
 Tableau détaillé avec : N° du trade, Séquence, Mise, Résultat, P&L, Cumul séquence, Cumul total
 
+## 🤖 Serveur MCP (pour agents IA)
+
+Le simulateur est exposé comme serveur [MCP](https://modelcontextprotocol.io) (transport Streamable HTTP) via une Netlify Function :
+
+```
+https://<ton-site>.netlify.app/mcp
+```
+
+Exemple de configuration client (Claude Code) :
+
+```bash
+claude mcp add --transport http alembex https://<ton-site>.netlify.app/mcp
+```
+
+### Outil `simuler_alembex`
+
+Entrée JSON (tous les champs sont optionnels, valeurs par défaut identiques à l'interface) :
+
+```json
+{
+  "probGain": 50,
+  "ratioGainPerte": 1,
+  "numTrades": 100,
+  "uniteBase": 100,
+  "capitalDepart": 5000,
+  "resetSeqApres": 8,
+  "seed": 42,
+  "inclureHistorique": false
+}
+```
+
+- `seed` : rejoue exactement le même tirage (pratique pour comparer des paramètres). Généré et renvoyé s'il est absent.
+- `trades` : tableau de `"Gain"` / `"Perte"` pour imposer la suite de trades (remplace `probGain`, `numTrades` et `seed`).
+- Maximum 10 000 trades par appel.
+
+Réponse JSON : `parametres` (paramètres effectifs + seed), `statistiques` (capital final, gain total, max drawdown, win rate, nombre de séquences, mise max, capital min…) et `historique` (trade par trade, si demandé).
+
 ## 🛠 Technologies
 
 - **React** - Interface utilisateur

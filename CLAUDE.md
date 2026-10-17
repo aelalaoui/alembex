@@ -21,7 +21,9 @@ Linting is CRA's built-in ESLint (`react-app` config), surfaced during `npm star
 ## Architecture
 
 - `src/index.js` mounts `AlembexSimulator` directly (there is no `App.jsx`, despite what the README says).
-- `src/AlembexSimulator.jsx` holds everything: parameter state, the simulation engine (`runSimulation`), stats, the Recharts chart, the history table and the footer. All styling is Tailwind utility classes inline; `src/index.css` only contains the Tailwind directives.
+- `src/simulation.js` is the simulation engine (`simulerAlembex`, `genererTrades`, seeded PRNG `creerRandomSeede`, `PARAMS_DEFAUT`). It is shared by the UI and the MCP server, so betting-rule changes go there only. Keep it dependency-free plain ESM: it is bundled both by CRA and by Netlify's esbuild.
+- `src/AlembexSimulator.jsx` is the UI: parameter state, stats, the Recharts chart, the history table and the footer. It formats the engine's numeric rows with `toFixed(2)` for display. All styling is Tailwind utility classes inline; `src/index.css` only contains the Tailwind directives.
+- `netlify/functions/mcp.mjs` is a hand-written, stateless MCP server (Streamable HTTP, JSON-RPC over `POST /mcp`, JSON responses, no SSE, no SDK dependency) exposing one tool, `simuler_alembex`. Input validation and the tool's JSON schema live there; keep them in sync with `PARAMS_DEFAUT`. Test it locally by importing the default export and calling it with a `Request` (or with `netlify dev`).
 - No routing, no backend, no persistence. "Conserver les données" just reuses the previously generated `Gain`/`Perte` sequence held in React state so different parameters can be compared on the same random draws.
 
 ### ALEMBEX betting rules (as implemented in `runSimulation`)
@@ -33,11 +35,13 @@ Linting is CRA's built-in ESLint (`react-app` config), surfaced during `npm star
 5. If `resetSeqApres` > 0 and the current sequence reaches that many trades without closing, it is abandoned the same way (`cumulSeq` = 0, new sequence). 0/empty disables it.
 6. Win P&L = `mise * ratioGainPerte`; loss P&L = `-mise`.
 
-History rows store numeric values as `toFixed(2)` strings and are re-parsed with `parseFloat` where needed (chart data, colouring), so keep that in mind when changing the data shape.
+History rows are rounded to 2 decimals (`parseFloat(x.toFixed(2))`), and the stake after a win re-reads that rounded `cumulSeq`, so the rounding is part of the computation.
 
 ## Deployment
 
-The app is hosted on Hostinger as static files (`public/.htaccess` forces HTTPS and rewrites unknown paths to `index.html`).
+The app and the MCP function are deployed on Netlify (`netlify.toml` only configures functions; build settings live in the Netlify UI).
+
+Legacy Hostinger setup, still in the repo: `public/.htaccess` forces HTTPS and rewrites unknown paths to `index.html`.
 
 - `.github/workflows/deploy.yml` builds with Node 18 (`CI=false` so warnings don't fail the build) and FTP-uploads `build/` to `/public_html/` using `FTP_SERVER`/`FTP_USERNAME`/`FTP_PASSWORD` secrets. It triggers on pushes to `main` or manually, but the repo's branch is `master`, so pushes don't trigger it automatically.
 - Manual fallback: `deploy.sh` (bash) or `deploy.bash` (actually a Windows batch script despite the extension) build and zip `build/` for upload through the Hostinger File Manager.
